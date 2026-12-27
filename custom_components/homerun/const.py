@@ -26,3 +26,4 @@ CLEAN_DELAY_MIN = 1
 CLEAN_DELAY_MAX = 60
 
 EVENT_CAT_VISIT = "cat_visit"
+EVENT_FEED_DISPENSED = "feed_dispensed"

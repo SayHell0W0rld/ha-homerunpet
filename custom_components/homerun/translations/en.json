@@ -33,7 +33,7 @@
     "error": {
       "invalid_auth": "The token or password was rejected.",
       "cannot_connect": "Cannot reach the homerun cloud.",
-      "no_devices": "No litter boxes in this account.",
+      "no_devices": "No supported devices in this account.",
       "token_required": "Enter the token, or tick the password login option."
     },
     "abort": {
@@ -92,6 +92,21 @@
       },
       "faults": {
         "name": "Faults"
+      },
+      "feeds_today": {
+        "name": "Feedings today"
+      },
+      "last_feed": {
+        "name": "Last feeding"
+      },
+      "next_feed_plan": {
+        "name": "Next feeding plan"
+      },
+      "desiccant_days": {
+        "name": "Desiccant days left"
+      },
+      "battery": {
+        "name": "Battery"
       }
     },
     "binary_sensor": {
@@ -109,6 +124,21 @@
       },
       "has_fault": {
         "name": "Problem"
+      },
+      "power_connected": {
+        "name": "Power connected"
+      },
+      "battery_present": {
+        "name": "Backup battery present"
+      },
+      "food_low": {
+        "name": "Food low"
+      },
+      "feed_outlet_blocked": {
+        "name": "Feed outlet blocked"
+      },
+      "desiccant_expired": {
+        "name": "Desiccant expired"
       }
     },
     "number": {
@@ -151,6 +181,16 @@
           "event_type": {
             "state": {
               "cat_visit": "Cat visit"
+            }
+          }
+        }
+      },
+      "feed_dispensed": {
+        "name": "Feed dispensed",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "feed_dispensed": "Feed dispensed"
             }
           }
         }

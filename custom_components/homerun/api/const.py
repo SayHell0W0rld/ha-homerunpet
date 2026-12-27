@@ -20,6 +20,20 @@ APP_SECRET = "8946644a4eb35e50f83f96dbb6403dab"  # Contacts.APP_SECRET, used as 
 APP_ID = "ddf3f28b7bda47bf83aafba9faf611bc"  # Contacts.appId, sent on login
 APPLICATION_ID = "f73b2c3ca9031565e6d6b9337d762bd9"  # X-Application-Id header
 APP_VERSION = "3.6.7"
+APP_VERSION_MODERN = "2.5.0"
+
+# Modern signed REST host used by newer devices (PF20 and newer).
+APP_BASE_URL_CN = "https://app.homerunsmartapi.com"
+APP_BASE_URLS = {
+    "cn": APP_BASE_URL_CN,
+    "eu": "https://eu-app.homerunsmartapi.com",
+    "us": "https://us-app.homerunsmartapi.com",
+}
+APP_BASE_URL_BY_LEGACY = {
+    BASE_URLS["cn"]: APP_BASE_URLS["cn"],
+    BASE_URLS["eu"]: APP_BASE_URLS["eu"],
+    BASE_URLS["us"]: APP_BASE_URLS["us"],
+}
 
 # MD5Pwd(): MD5(PWD_KEY + password + PWD_SALT)[7:27]
 PWD_KEY = "akbumgokcupum36vh0okfp7hkfz4m2m5"
@@ -35,5 +49,6 @@ CATEGORY_GLOBAL = "global"
 DOMAIN_CUSTOM = "customDomain"
 
 CATEG_LITTER_BOX = "CatLitterBox"
+CATEG_FEEDER = "FeedingTrough"
 
 CLEAN_DELAY_RANGE = (1, 60)  # minutes, as the app's picker allows

@@ -17,7 +17,11 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: HomerunConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     coordinator = entry.runtime_data
-    async_add_entities(HomerunCleanDelay(coordinator, serial) for serial in coordinator.devices)
+    async_add_entities(
+        HomerunCleanDelay(coordinator, serial)
+        for serial, dev in coordinator.devices.items()
+        if dev.is_litter_box
+    )
 
 
 class HomerunCleanDelay(HomerunControlEntity, NumberEntity):

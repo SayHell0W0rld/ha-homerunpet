@@ -1,4 +1,4 @@
-"""Polling coordinator: one per account, state of every litter box in it."""
+"""Polling coordinator: one per account, state of every supported device in it."""
 
 from __future__ import annotations
 
@@ -17,6 +17,8 @@ from homeassistant.util import dt as dt_util
 from .api import (
     AutoClean,
     Device,
+    FeedEvent,
+    FeederState,
     HomerunAuthError,
     HomerunClient,
     HomerunError,
@@ -31,6 +33,24 @@ from .const import DOMAIN, SCAN_INTERVAL, SETTINGS_EVERY
 _LOGGER = logging.getLogger(__name__)
 
 type HomerunConfigEntry = ConfigEntry[HomerunCoordinator]
+type DeviceState = LitterBoxState | FeederState
+
+
+def _opt_int(raw: Any) -> int | None:
+    try:
+        return int(raw) if raw is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _opt_bool(raw: Any) -> bool | None:
+    if raw is None:
+        return None
+    try:
+        return parse_bool(raw)
+    except (TypeError, ValueError):
+        return None
+
 
 # (attribute of LitterBoxState, property name, parser)
 SETTINGS: tuple[tuple[str, str, Callable[[Any], Any]], ...] = (
@@ -43,8 +63,8 @@ SETTINGS: tuple[tuple[str, str, Callable[[Any], Any]], ...] = (
 )
 
 
-class HomerunCoordinator(DataUpdateCoordinator[dict[str, LitterBoxState]]):
-    """Fast part (status, task, containers, visits) every minute, settings every 10 min."""
+class HomerunCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
+    """Fast part every minute, slow settings every 10 minutes."""
 
     config_entry: HomerunConfigEntry
 
@@ -61,17 +81,32 @@ class HomerunCoordinator(DataUpdateCoordinator[dict[str, LitterBoxState]]):
         # Survive midnight, when the "today" lists become empty.
         self.last_visit: dict[str, ToiletVisit] = {}
         self.last_clean: dict[str, datetime] = {}
+        self.last_feed: dict[str, FeedEvent] = {}
 
-    async def _async_update_data(self) -> dict[str, LitterBoxState]:
+    async def _async_update_data(self) -> dict[str, DeviceState]:
         now = dt_util.now()
         # First refresh and the first one of a new day also read yesterday: fills the
-        # "last" sensors after a restart and catches visits made just before midnight.
+        # "last" sensors after a restart and catches records made just before midnight.
         with_yesterday = self._day != now.date()
-        result: dict[str, LitterBoxState] = {}
+        result: dict[str, DeviceState] = {}
         try:
-            for serial in self.devices:
+            for serial, dev in self.devices.items():
                 prev = (self.data or {}).get(serial)
-                result[serial] = await self._read_box(serial, prev, now, with_yesterday)
+                if dev.is_feeder:
+                    try:
+                        result[serial] = await self._read_feeder(
+                            serial, prev if isinstance(prev, FeederState) else None, now, with_yesterday
+                        )
+                    except HomerunAuthError:
+                        raise
+                    except HomerunError as err:
+                        # A PF20/cloud hiccup must not take the working CS106 entities down.
+                        _LOGGER.warning("%s: feeder refresh failed: %s", serial, err)
+                        result[serial] = prev if isinstance(prev, FeederState) else FeederState()
+                else:
+                    result[serial] = await self._read_box(
+                        serial, prev if isinstance(prev, LitterBoxState) else None, now, with_yesterday
+                    )
         except HomerunAuthError as err:
             raise ConfigEntryAuthFailed(
                 "The homerun token is no longer valid. Take a fresh one from the app."
@@ -138,6 +173,77 @@ class HomerunCoordinator(DataUpdateCoordinator[dict[str, LitterBoxState]]):
                 self._settings_at[serial] = now
         return state
 
+    async def _read_feeder(
+        self, serial: str, prev: FeederState | None, now: datetime, with_yesterday: bool
+    ) -> FeederState:
+        c = self.client
+        state = FeederState()
+        if prev is not None:
+            state.firmware, state.firmware_latest = prev.firmware, prev.firmware_latest
+
+        props = await c.device_properties(serial)
+        state.online = _opt_bool(props.get("online_status"))
+        if state.online is None:
+            state.online = await c.device_status(serial) == 1
+        state.power_connected = _opt_bool(props.get("power_connected"))
+        state.battery_present = _opt_bool(props.get("battery_present"))
+        state.battery_percentage = _opt_int(props.get("battery_percentage"))
+        state.food_low = _opt_bool(props.get("food_remain_status"))
+        raw_outlet = props.get("feed_outlet_status")
+        if raw_outlet is not None:
+            outlet = _opt_int(raw_outlet)
+            state.feed_outlet_blocked = outlet == 1 if outlet is not None else _opt_bool(raw_outlet)
+        state.feed_detect_switch = _opt_bool(props.get("feed_detect_switch"))
+        state.clog_detect_switch = _opt_bool(props.get("clog_detect_switch"))
+        state.child_lock = _opt_bool(props.get("child_lock"))
+        raw_night = props.get("night_mode")
+        if isinstance(raw_night, dict):
+            state.night_mode = _opt_bool(raw_night.get("switch", raw_night.get("Switch")))
+        else:
+            state.night_mode = _opt_bool(raw_night)
+        state.feed_plan = [str(x) for x in (props.get("feed_plan") or [])]
+        raw_next = props.get("next_feed_plan")
+        state.next_feed_plan = str(raw_next) if raw_next else None
+        state.next_feed_switch = _opt_bool(props.get("next_feed_switch"))
+
+        raw_desiccant = props.get("desiccant_info")
+        if isinstance(raw_desiccant, dict):
+            state.desiccant_expire_ts = _opt_int(raw_desiccant.get("expire_timestamp"))
+            state.desiccant_replace_ts = _opt_int(raw_desiccant.get("replace_timestamp"))
+        state.device_timestamp = _opt_int(props.get("device_timestamp"))
+        ref_ts = state.device_timestamp or int(now.timestamp())
+        if state.desiccant_expire_ts is not None:
+            state.desiccant_days_left = int((state.desiccant_expire_ts - ref_ts) / 86400)
+            state.desiccant_expired = state.desiccant_expire_ts <= ref_ts
+
+        state.faults = await c.faults(serial)
+        today = now.date()
+        state.feeds_today = await c.feed_events(serial, today)
+        state.recent_feeds = list(state.feeds_today)
+        if with_yesterday:
+            yesterday = today - timedelta(days=1)
+            old_feeds = await c.feed_events(serial, yesterday)
+            state.recent_feeds = old_feeds + state.recent_feeds
+            if old_feeds:
+                self._remember_feed(serial, old_feeds[-1])
+        if state.feeds_today:
+            self._remember_feed(serial, state.feeds_today[-1])
+        state.last_feed = self.last_feed.get(serial)
+
+        last = self._settings_at.get(serial)
+        if last is None or now - last >= SETTINGS_EVERY:
+            try:
+                version = await c.version_info(serial)
+            except HomerunAuthError:
+                raise
+            except HomerunError as err:
+                _LOGGER.debug("%s: firmware info unavailable: %s", serial, err)
+            else:
+                state.firmware = version.get("currentVersion") or state.firmware
+                state.firmware_latest = version.get("latestVersion") or state.firmware_latest
+                self._settings_at[serial] = now
+        return state
+
     def _remember_visit(self, serial: str, visit: ToiletVisit) -> None:
         last = self.last_visit.get(serial)
         if last is None or visit.time >= last.time:
@@ -147,6 +253,13 @@ class HomerunCoordinator(DataUpdateCoordinator[dict[str, LitterBoxState]]):
         last = self.last_clean.get(serial)
         if last is None or when >= last:
             self.last_clean[serial] = when
+
+    def _remember_feed(self, serial: str, event: FeedEvent) -> None:
+        last = self.last_feed.get(serial)
+        if last is None or event.time > last.time or (
+            event.time == last.time and (event.event_id or 0) >= (last.event_id or 0)
+        ):
+            self.last_feed[serial] = event
 
     async def _prop(self, serial: str, name: str, conv: Callable[[Any], Any]) -> Any:
         """One property; a failing property must not hide the rest. None = unknown."""

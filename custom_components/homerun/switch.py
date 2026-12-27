@@ -75,7 +75,10 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data
     async_add_entities(
-        HomerunSwitch(coordinator, serial, desc) for serial in coordinator.devices for desc in SWITCHES
+        HomerunSwitch(coordinator, serial, desc)
+        for serial, dev in coordinator.devices.items()
+        if dev.is_litter_box
+        for desc in SWITCHES
     )
 
 

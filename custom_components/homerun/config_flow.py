@@ -19,7 +19,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import HomerunAuthError, HomerunClient, HomerunError
 from .api.client import _client_device_id
-from .api.const import BASE_URLS
+from .api.const import APP_BASE_URLS, BASE_URLS
 from .const import (
     CONF_ALLOW_PASSWORD_LOGIN,
     CONF_AREA_CODE,
@@ -56,6 +56,7 @@ class HomerunConfigFlow(ConfigFlow, domain=DOMAIN):
             async_get_clientsession(self.hass),
             token,
             base_url=BASE_URLS[self._region],
+            app_base_url=APP_BASE_URLS.get(self._region),
             time_zone=str(self.hass.config.time_zone),
             client_device_id=self._device_id,
         )
@@ -65,13 +66,13 @@ class HomerunConfigFlow(ConfigFlow, domain=DOMAIN):
         client = self._client(token)
         try:
             families = await client.families()
-            boxes = await client.litter_boxes(families)
+            devices = await client.supported_devices(families)
         except HomerunAuthError:
             return None, "invalid_auth"
         except HomerunError as err:
             _LOGGER.debug("homerun validation failed: %s", err)
             return None, "cannot_connect"
-        if not boxes:
+        if not devices:
             return None, "no_devices"
         ids = [f["id"] for f in families if f.get("id") is not None]
         if not ids:

@@ -5,6 +5,8 @@ from .exceptions import HomerunApiError, HomerunAuthError, HomerunConnectionErro
 from .models import (
     AutoClean,
     Device,
+    FeedEvent,
+    FeederState,
     LitterBoxState,
     LitterMargin,
     MachineTask,
@@ -15,6 +17,8 @@ from .models import (
 __all__ = [
     "AutoClean",
     "Device",
+    "FeedEvent",
+    "FeederState",
     "HomerunApiError",
     "HomerunAuthError",
     "HomerunClient",

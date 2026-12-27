@@ -7,6 +7,8 @@ from datetime import datetime
 from enum import IntEnum
 from typing import Any
 
+from .const import CATEG_FEEDER, CATEG_LITTER_BOX
+
 DATETIME_FMT = "%Y-%m-%d %H:%M:%S"
 
 
@@ -62,6 +64,7 @@ class Device:
     status: int
     room: str | None = None
     model: str | None = None
+    device_category: str | None = None
 
     @classmethod
     def from_api(cls, raw: dict[str, Any]) -> Device:
@@ -72,7 +75,22 @@ class Device:
             status=int(raw.get("status") or 0),
             room=raw.get("roomName"),
             model=raw.get("model"),
+            device_category=raw.get("deviceCategory"),
         )
+
+    @property
+    def is_feeder(self) -> bool:
+        return self.categ == CATEG_FEEDER
+
+    @property
+    def is_litter_box(self) -> bool:
+        return self.categ == CATEG_LITTER_BOX
+
+    @property
+    def display_model(self) -> str:
+        if self.is_feeder:
+            return self.device_category or self.model or "Feeder"
+        return self.model or "Litter box"
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,5 +192,76 @@ class LitterBoxState:
     auto_refill: bool | None = None
     auto_burial: bool | None = None
     night_mode: NightMode | None = None
+    firmware: str | None = None
+    firmware_latest: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class FeedEvent:
+    """One feeding record from /app/v2/devicesDynamic/list."""
+
+    time: datetime
+    portions: int | None = None
+    source: str | None = None
+    title: str | None = None
+    event_id: int | None = None
+
+    @classmethod
+    def from_dynamic(cls, raw: dict[str, Any]) -> FeedEvent | None:
+        body = raw.get("body") or {}
+        data = body.get("data") or {}
+        title = str(body.get("title") or "")
+        low = title.lower()
+        if "successfullyproduced" not in low:
+            return None
+        when = parse_dt(str(data.get("dateTime") or raw.get("time") or ""))
+        if when is None:
+            return None
+        portions = _opt_int(data.get("x"))
+        if portions is None:
+            portions = _opt_int(data.get("actual_portion"))
+        if "timer" in low:
+            source = "timer"
+        elif "app" in low:
+            source = "app"
+        elif "manual" in low:
+            source = "manual"
+        else:
+            source = None
+        return cls(
+            time=when,
+            portions=portions,
+            source=source,
+            title=title or None,
+            event_id=_opt_int(raw.get("id")),
+        )
+
+
+@dataclass(slots=True)
+class FeederState:
+    """Read-only state of a PF20 feeder. None = unknown / unsupported."""
+
+    online: bool | None = None
+    power_connected: bool | None = None
+    battery_present: bool | None = None
+    battery_percentage: int | None = None
+    food_low: bool | None = None
+    feed_outlet_blocked: bool | None = None
+    feed_detect_switch: bool | None = None
+    clog_detect_switch: bool | None = None
+    child_lock: bool | None = None
+    night_mode: bool | None = None
+    feed_plan: list[str] = field(default_factory=list)
+    next_feed_plan: str | None = None
+    next_feed_switch: bool | None = None
+    desiccant_expire_ts: int | None = None
+    desiccant_replace_ts: int | None = None
+    device_timestamp: int | None = None
+    desiccant_days_left: int | None = None
+    desiccant_expired: bool | None = None
+    faults: list[str] = field(default_factory=list)
+    feeds_today: list[FeedEvent] = field(default_factory=list)
+    recent_feeds: list[FeedEvent] = field(default_factory=list)
+    last_feed: FeedEvent | None = None
     firmware: str | None = None
     firmware_latest: str | None = None

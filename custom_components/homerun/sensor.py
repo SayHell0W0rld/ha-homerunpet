@@ -1,4 +1,4 @@
-"""Sensors: task, visits, cat weight, last cleaning, fault."""
+"""Sensors for CS106 litter boxes and PF20 feeders."""
 
 from __future__ import annotations
 
@@ -13,11 +13,11 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import EntityCategory, UnitOfMass, UnitOfTime
+from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfMass, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .api import LitterBoxState, MachineTask
+from .api import FeederState, LitterBoxState, MachineTask
 from .coordinator import HomerunConfigEntry, HomerunCoordinator
 from .entity import HomerunEntity, to_local
 
@@ -30,8 +30,8 @@ def _local(value: datetime | None) -> datetime | None:
 
 @dataclass(frozen=True, kw_only=True)
 class HomerunSensorDescription(SensorEntityDescription):
-    value: Callable[[HomerunCoordinator, str, LitterBoxState], Any]
-    attrs: Callable[[HomerunCoordinator, str, LitterBoxState], dict[str, Any]] | None = None
+    value: Callable[[HomerunCoordinator, str, LitterBoxState | FeederState], Any]
+    attrs: Callable[[HomerunCoordinator, str, LitterBoxState | FeederState], dict[str, Any]] | None = None
 
 
 def _task(_c: HomerunCoordinator, _s: str, st: LitterBoxState) -> str | None:
@@ -102,7 +102,64 @@ SENSORS: tuple[HomerunSensorDescription, ...] = (
         key="faults",
         state_class=SensorStateClass.MEASUREMENT,
         value=lambda c, s, st: len(st.faults),
-        # App localisation keys, e.g. catLitterBox_text_sandSiloCleaning.
+        attrs=lambda c, s, st: {"codes": st.faults},
+    ),
+    HomerunSensorDescription(
+        key="firmware",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value=lambda c, s, st: st.firmware,
+        attrs=lambda c, s, st: {"latest": st.firmware_latest},
+    ),
+)
+
+FEEDER_SENSORS: tuple[HomerunSensorDescription, ...] = (
+    HomerunSensorDescription(
+        key="feeds_today",
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        value=lambda c, s, st: len(st.feeds_today),
+        attrs=lambda c, s, st: {
+            "feeds": [
+                {
+                    "time": to_local(e.time).isoformat(),
+                    "portions": e.portions,
+                    "source": e.source,
+                }
+                for e in st.feeds_today
+            ]
+        },
+    ),
+    HomerunSensorDescription(
+        key="last_feed",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value=lambda c, s, st: _local(st.last_feed.time) if st.last_feed else None,
+    ),
+    HomerunSensorDescription(
+        key="next_feed_plan",
+        icon="mdi:calendar-clock",
+        value=lambda c, s, st: st.next_feed_plan,
+        attrs=lambda c, s, st: {
+            "feed_plan": st.feed_plan,
+            "next_feed_enabled": st.next_feed_switch,
+        },
+    ),
+    HomerunSensorDescription(
+        key="desiccant_days",
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfTime.DAYS,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value=lambda c, s, st: st.desiccant_days_left,
+    ),
+    HomerunSensorDescription(
+        key="battery",
+        device_class=SensorDeviceClass.BATTERY,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=PERCENTAGE,
+        value=lambda c, s, st: st.battery_percentage,
+    ),
+    HomerunSensorDescription(
+        key="faults",
+        state_class=SensorStateClass.MEASUREMENT,
+        value=lambda c, s, st: len(st.faults),
         attrs=lambda c, s, st: {"codes": st.faults},
     ),
     HomerunSensorDescription(
@@ -118,14 +175,18 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: HomerunConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     coordinator = entry.runtime_data
-    async_add_entities(
-        HomerunSensor(coordinator, serial, desc) for serial in coordinator.devices for desc in SENSORS
-    )
+    entities: list[HomerunSensor] = []
+    for serial, dev in coordinator.devices.items():
+        descs = FEEDER_SENSORS if dev.is_feeder else SENSORS
+        entities.extend(HomerunSensor(coordinator, serial, desc) for desc in descs)
+    async_add_entities(entities)
 
 
 class HomerunSensor(HomerunEntity, SensorEntity):
     entity_description: HomerunSensorDescription
-    _unrecorded_attributes = frozenset({"visits", "codes", "latest"})
+    _unrecorded_attributes = frozenset(
+        {"visits", "feeds", "codes", "latest", "feed_plan", "next_feed_enabled"}
+    )
 
     def __init__(self, coordinator: HomerunCoordinator, serial: str, desc: HomerunSensorDescription) -> None:
         super().__init__(coordinator, serial, desc.key)

@@ -33,7 +33,7 @@
     "error": {
       "invalid_auth": "Токен или пароль не приняты.",
       "cannot_connect": "Нет связи с облаком homerun.",
-      "no_devices": "В аккаунте нет лотков.",
+      "no_devices": "В аккаунте нет поддерживаемых устройств.",
       "token_required": "Введите токен или отметьте вход по паролю."
     },
     "abort": {
@@ -92,6 +92,21 @@
       },
       "faults": {
         "name": "Ошибок"
+      },
+      "feeds_today": {
+        "name": "Кормлений сегодня"
+      },
+      "last_feed": {
+        "name": "Последнее кормление"
+      },
+      "next_feed_plan": {
+        "name": "План следующего кормления"
+      },
+      "desiccant_days": {
+        "name": "Осталось дней осушителя"
+      },
+      "battery": {
+        "name": "Батарея"
       }
     },
     "binary_sensor": {
@@ -109,6 +124,21 @@
       },
       "has_fault": {
         "name": "Неисправность"
+      },
+      "power_connected": {
+        "name": "Питание подключено"
+      },
+      "battery_present": {
+        "name": "Резервная батарея установлена"
+      },
+      "food_low": {
+        "name": "Мало корма"
+      },
+      "feed_outlet_blocked": {
+        "name": "Выпуск корма заблокирован"
+      },
+      "desiccant_expired": {
+        "name": "Осушитель просрочен"
       }
     },
     "number": {
@@ -151,6 +181,16 @@
           "event_type": {
             "state": {
               "cat_visit": "Визит кошки"
+            }
+          }
+        }
+      },
+      "feed_dispensed": {
+        "name": "Порция корма выдана",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "feed_dispensed": "Порция корма выдана"
             }
           }
         }

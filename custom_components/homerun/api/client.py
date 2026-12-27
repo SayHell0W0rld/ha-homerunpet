@@ -7,21 +7,29 @@ EZVIZ "otap" property/action API.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import logging
 import secrets
 import string
 import time
+import uuid
 from datetime import date, datetime
 from typing import Any
+from urllib.parse import quote
 
 import aiohttp
 
 from .const import (
     APP_ID,
+    APP_SECRET,
     APP_VERSION,
+    APP_VERSION_MODERN,
     APPLICATION_ID,
+    APP_BASE_URL_BY_LEGACY,
     BASE_URL_CN,
+    CATEG_FEEDER,
     CLEAN_DELAY_RANGE,
     CATEG_LITTER_BOX,
     CATEGORY_GLOBAL,
@@ -32,7 +40,7 @@ from .const import (
     OTAP_PROP,
 )
 from .exceptions import HomerunApiError, HomerunAuthError, HomerunConnectionError
-from .models import AutoClean, Device, NightMode, ToiletVisit, parse_dt
+from .models import AutoClean, Device, FeedEvent, NightMode, ToiletVisit, parse_dt
 from .signing import build_body, hash_password
 
 _LOGGER = logging.getLogger(__name__)
@@ -54,6 +62,7 @@ class HomerunClient:
         token: str | None = None,
         *,
         base_url: str = BASE_URL_CN,
+        app_base_url: str | None = None,
         lang: str = "RU",
         time_zone: str = "Europe/Moscow",
         client_device_id: str | None = None,
@@ -61,6 +70,7 @@ class HomerunClient:
         self._session = session
         self._token = token
         self._base_url = base_url.rstrip("/")
+        self._app_base_url = (app_base_url or APP_BASE_URL_BY_LEGACY.get(self._base_url) or "").rstrip("/")
         self._lang = lang
         self._time_zone = time_zone
         self._client_device_id = client_device_id or _client_device_id()
@@ -111,6 +121,74 @@ class HomerunClient:
         _LOGGER.debug("%s ok", path)
         return payload.get("data")
 
+    async def _request_app(
+        self, method: str, path: str, json_body: dict[str, Any] | None = None
+    ) -> Any:
+        """Signed request against the modern app REST host (used by PF20)."""
+        if not self._app_base_url:
+            raise HomerunConnectionError("modern API host is not configured for this region")
+        body = json.dumps(json_body, separators=(",", ":")) if json_body is not None else ""
+        ts = str(int(time.time()))
+        nonce = uuid.uuid4().hex[:16]
+        content_type = "application/json"
+        content_sha = hashlib.sha256(body.encode()).hexdigest()
+        encoded_path = quote(path, safe="~").replace("*", "%2A")
+        sign_payload = "\n".join(
+            [
+                method.upper(),
+                encoded_path,
+                "",
+                f"x-sign-nonce:{nonce}",
+                f"x-sign-timestamp:{ts}",
+                f"x-content-sha256:{content_sha}",
+                f"content-type:{content_type}",
+                content_sha,
+            ]
+        )
+        headers = {
+            "Authorization": self._token or "",
+            "X-Application-Id": APPLICATION_ID,
+            "X-Client-Platform": "Android",
+            "X-Client-OS-Version": "Android",
+            "X-Client-App-Version": APP_VERSION_MODERN,
+            "X-Client-Device-Model": "HomeAssistant",
+            "X-Client-Device-Brand": "HomeAssistant",
+            "X-Client-Device-Id": self._client_device_id,
+            "X-Client-Time-Zone": "UTC",
+            "Accept-Language": "zh_CN",
+            "Content-Type": content_type,
+            "X-Signature": hmac.new(
+                APP_SECRET.encode(), sign_payload.encode(), hashlib.sha256
+            ).hexdigest(),
+            "X-Sign-Timestamp": ts,
+            "X-Sign-Nonce": nonce,
+        }
+        try:
+            async with self._session.request(
+                method.upper(),
+                self._app_base_url + path,
+                data=body.encode() if body else None,
+                headers=headers,
+                timeout=TIMEOUT,
+            ) as resp:
+                raw = (await resp.read()).decode("utf-8", "replace")
+                if resp.status == 401:
+                    raise HomerunAuthError("token rejected")
+                if resp.status == 403:
+                    raise HomerunApiError("403", raw[:120], path)
+                if resp.status not in (200, 201):
+                    raise HomerunConnectionError(f"{path}: HTTP {resp.status}")
+                payload = json.loads(raw)
+        except (TimeoutError, aiohttp.ClientError, ValueError) as err:
+            raise HomerunConnectionError(f"{path}: {type(err).__name__}") from err
+        if isinstance(payload, dict) and payload.get("error_code"):
+            raise HomerunApiError(
+                str(payload.get("error_code")), str(payload.get("error_msg") or ""), path
+            )
+        if isinstance(payload, dict) and "data" in payload:
+            return payload.get("data")
+        return payload
+
     # --- Auth -------------------------------------------------------------------------
 
     async def login_password(
@@ -150,6 +228,22 @@ class HomerunClient:
         )
         return [Device.from_api(d) for d in (data or {}).get("list") or [] if d.get("deviceSerial")]
 
+
+    async def supported_devices(
+        self, families: list[dict[str, Any]] | None = None
+    ) -> list[Device]:
+        """All litter boxes and feeders of every family of the account."""
+        found: dict[str, Device] = {}
+        if families is None:
+            families = await self.families()
+        for family in families:
+            if family.get("id") is None:
+                continue
+            for dev in await self.devices(family["id"]):
+                if dev.is_litter_box or dev.is_feeder:
+                    found.setdefault(dev.serial, dev)
+        return list(found.values())
+
     async def litter_boxes(self, families: list[dict[str, Any]] | None = None) -> list[Device]:
         """All litter boxes of every family of the account."""
         found: dict[str, Device] = {}
@@ -159,7 +253,7 @@ class HomerunClient:
             if family.get("id") is None:
                 continue
             for dev in await self.devices(family["id"]):
-                if dev.categ == CATEG_LITTER_BOX:
+                if dev.is_litter_box:
                     found.setdefault(dev.serial, dev)
         return list(found.values())
 
@@ -193,6 +287,33 @@ class HomerunClient:
             if key:
                 out.append(str(key))
         return out
+
+
+    async def device_properties(self, serial: str) -> dict[str, Any]:
+        """Modern properties endpoint: returns every telemetry field in one request."""
+        data = await self._request_app("GET", f"/v1/devices/{serial}/properties")
+        return data if isinstance(data, dict) else {}
+
+    async def feed_events(self, serial: str, day: date) -> list[FeedEvent]:
+        """Dispense events for one day from the legacy dynamic list endpoint."""
+        events: list[FeedEvent] = []
+        page = 1
+        limit = 50
+        while page <= 5:
+            data = await self.request(
+                "/app/v2/devicesDynamic/list",
+                {"deviceSerial": serial, "doDate": day.isoformat(), "page": page, "limit": limit},
+            )
+            items = (data or {}).get("list") or []
+            for item in items:
+                event = FeedEvent.from_dynamic(item)
+                if event:
+                    events.append(event)
+            total = int((data or {}).get("total") or 0)
+            if len(items) < limit or (total and page * limit >= total):
+                break
+            page += 1
+        return sorted(events, key=lambda e: e.time)
 
     # --- EZVIZ otap proxy ---------------------------------------------------------------
 

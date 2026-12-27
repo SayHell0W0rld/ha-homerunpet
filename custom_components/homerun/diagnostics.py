@@ -18,7 +18,7 @@ async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: HomerunConfigEntry
 ) -> dict[str, Any]:
     coordinator = entry.runtime_data
-    boxes = {
-        f"box_{i}": asdict(state) for i, state in enumerate((coordinator.data or {}).values())
+    devices = {
+        f"device_{i}": asdict(state) for i, state in enumerate((coordinator.data or {}).values())
     }
-    return {"entry": async_redact_data(dict(entry.data), TO_REDACT), "boxes": boxes}
+    return {"entry": async_redact_data(dict(entry.data), TO_REDACT), "devices": devices}

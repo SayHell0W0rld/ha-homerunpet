@@ -8,7 +8,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
-from .api import LitterBoxState
+from .api import FeederState, LitterBoxState
 from .const import DOMAIN, MANUFACTURER
 from .coordinator import HomerunCoordinator
 
@@ -32,14 +32,14 @@ class HomerunEntity(CoordinatorEntity[HomerunCoordinator]):
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, serial)},
             manufacturer=MANUFACTURER,
-            model=dev.model or "Litter box",
+            model=dev.display_model,
             name=dev.name,
             suggested_area=dev.room,
             serial_number=serial,
         )
 
     @property
-    def state_data(self) -> LitterBoxState | None:
+    def state_data(self) -> LitterBoxState | FeederState | None:
         return (self.coordinator.data or {}).get(self.serial)
 
     @property

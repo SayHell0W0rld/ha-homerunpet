@@ -9,7 +9,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import HomerunAuthError, HomerunClient, HomerunError
-from .api.const import BASE_URLS
+from .api.const import APP_BASE_URLS, BASE_URLS
 from .const import CONF_CLIENT_DEVICE_ID, CONF_REGION, CONF_TOKEN, DEFAULT_REGION, DOMAIN
 from .coordinator import HomerunConfigEntry, HomerunCoordinator
 
@@ -27,10 +27,12 @@ PLATFORMS = [
 
 
 def make_client(hass: HomeAssistant, data: dict) -> HomerunClient:
+    region = data.get(CONF_REGION, DEFAULT_REGION)
     return HomerunClient(
         async_get_clientsession(hass),
         data[CONF_TOKEN],
-        base_url=BASE_URLS[data.get(CONF_REGION, DEFAULT_REGION)],
+        base_url=BASE_URLS[region],
+        app_base_url=APP_BASE_URLS.get(region),
         time_zone=str(hass.config.time_zone),
         client_device_id=data.get(CONF_CLIENT_DEVICE_ID),
     )
@@ -39,7 +41,7 @@ def make_client(hass: HomeAssistant, data: dict) -> HomerunClient:
 async def async_setup_entry(hass: HomeAssistant, entry: HomerunConfigEntry) -> bool:
     client = make_client(hass, dict(entry.data))
     try:
-        devices = await client.litter_boxes()
+        devices = await client.supported_devices()
     except HomerunAuthError as err:
         raise ConfigEntryAuthFailed("The homerun token is no longer valid") from err
     except HomerunError as err:
