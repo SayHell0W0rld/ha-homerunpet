@@ -76,17 +76,19 @@ different API and are **not** supported yet. Other regions (EU, US, …) are sel
 Not exposed on purpose: open/reset the entrance, factory reset, reboot, and actions the CS106
 rejects (`ManualLayingCatLitter`) or that need a camera module (`ManualAirClean`).
 
-## Fork addition: PF20 smart feeder (read-only, 0.2.0)
+## Fork addition: PF20 smart feeder (0.2.x)
 
-This fork adds read-only support for the **PF20** smart feeder on the modern homerun app REST host
+This fork adds support for the **PF20** smart feeder on the modern homerun app REST host
 (`https://app.homerunsmartapi.com`, HMAC-SHA256 signed requests). It shares the same token as the
 CS106 litter box; the CS106 entities and controls are unchanged.
 
 - Sensors: feeds today, last feed, next feeding plan (raw), desiccant days left, battery, faults, firmware
 - Binary sensors: online, power connected, battery present, food low, feed outlet blocked, desiccant expired, has fault
 - Event: feed dispensed (from the legacy daily feed-event list)
+- Button **Feed now (1 portion)**: sends the feeder OTAP action `ManualFeed` (resource `PetFeederRes`,
+  body = portion count), verified on a real PF20. Limited to one press per 5 minutes per feeder.
 
-Writing to the PF20 (manual feeding) is **not enabled yet**: the feed endpoint is still unverified.
+Writing to the PF20 is currently limited to this manual feed button.
 
 ## How it works
 

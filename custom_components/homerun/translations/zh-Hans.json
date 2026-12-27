@@ -172,6 +172,9 @@
       },
       "refill_litter": {
         "name": "添加猫砂"
+      },
+      "feed_now": {
+        "name": "立即出粮 1 份"
       }
     },
     "event": {

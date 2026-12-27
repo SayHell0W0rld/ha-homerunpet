@@ -28,7 +28,7 @@ from .api import (
     ToiletVisit,
 )
 from .api.models import parse_bool
-from .const import DOMAIN, SCAN_INTERVAL, SETTINGS_EVERY
+from .const import DOMAIN, MANUAL_FEED_COOLDOWN, SCAN_INTERVAL, SETTINGS_EVERY
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -82,6 +82,7 @@ class HomerunCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
         self.last_visit: dict[str, ToiletVisit] = {}
         self.last_clean: dict[str, datetime] = {}
         self.last_feed: dict[str, FeedEvent] = {}
+        self._last_manual_feed: dict[str, datetime] = {}
 
     async def _async_update_data(self) -> dict[str, DeviceState]:
         now = dt_util.now()
@@ -306,3 +307,14 @@ class HomerunCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
             apply(state, result)
             self.async_set_updated_data({**self.data, serial: state})
         self._settings_at.pop(serial, None)
+
+    async def async_manual_feed(self, serial: str, portions: int = 1) -> None:
+        """Dispense food now (PF20), rate-limited so a double press cannot double-feed."""
+        now = dt_util.now()
+        last = self._last_manual_feed.get(serial)
+        if last is not None and now - last < MANUAL_FEED_COOLDOWN:
+            wait_s = int((MANUAL_FEED_COOLDOWN - (now - last)).total_seconds())
+            raise HomeAssistantError(f"manual feed is rate limited: try again in {wait_s} s")
+        _LOGGER.info("%s: manual feed %d portion(s) requested from Home Assistant", serial, portions)
+        await self.async_command(serial, self.client.manual_feed(serial, portions))
+        self._last_manual_feed[serial] = dt_util.now()

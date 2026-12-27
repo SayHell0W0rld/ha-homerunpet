@@ -32,10 +32,12 @@ from .const import (
     CATEG_FEEDER,
     CLEAN_DELAY_RANGE,
     CATEG_LITTER_BOX,
+    CATEGORY_FEEDER_RES,
     CATEGORY_GLOBAL,
     CODE_AUTH_INVALID,
     CODE_OK,
     DOMAIN_CUSTOM,
+    DOMAIN_GLOBAL,
     OTAP_ACTION,
     OTAP_PROP,
 )
@@ -408,6 +410,14 @@ class HomerunClient:
         if not 1 <= portions <= 3:
             raise ValueError("portions must be 1..3")
         await self.action(serial, "AutomaticSand", str(portions))
+
+    async def manual_feed(self, serial: str, portions: int = 1) -> None:
+        """PF20: dispense now via the feeder OTAP action ManualFeed (body = portions)."""
+        if not 1 <= portions <= 10:
+            raise ValueError("portions must be 1..10")
+        await self.action(
+            serial, "ManualFeed", str(portions), category=CATEGORY_FEEDER_RES, domain=DOMAIN_GLOBAL
+        )
 
     # --- Composite settings: read-modify-write ------------------------------------------
 

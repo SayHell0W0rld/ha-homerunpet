@@ -30,17 +30,23 @@ BUTTONS: tuple[HomerunButtonDescription, ...] = (
     HomerunButtonDescription(key="refill_litter", press=lambda c, s: c.refill_litter(s, 1)),
 )
 
+# PF20 feeder: one portion per press, rate-limited in the coordinator.
+FEEDER_BUTTONS: tuple[HomerunButtonDescription, ...] = (
+    HomerunButtonDescription(key="feed_now", press=lambda c, s: c.manual_feed(s, 1)),
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: HomerunConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     coordinator = entry.runtime_data
-    async_add_entities(
-        HomerunButton(coordinator, serial, desc)
-        for serial, dev in coordinator.devices.items()
-        if dev.is_litter_box
-        for desc in BUTTONS
-    )
+    entities: list[HomerunButton] = []
+    for serial, dev in coordinator.devices.items():
+        if dev.is_litter_box:
+            entities.extend(HomerunButton(coordinator, serial, desc) for desc in BUTTONS)
+        elif dev.is_feeder:
+            entities.extend(HomerunButton(coordinator, serial, desc) for desc in FEEDER_BUTTONS)
+    async_add_entities(entities)
 
 
 class HomerunButton(HomerunControlEntity, ButtonEntity):
@@ -51,6 +57,9 @@ class HomerunButton(HomerunControlEntity, ButtonEntity):
         self.entity_description = desc
 
     async def async_press(self) -> None:
+        if self.entity_description.key == "feed_now":
+            await self.coordinator.async_manual_feed(self.serial, 1)
+            return
         await self.coordinator.async_command(
             self.serial, self.entity_description.press(self.coordinator.client, self.serial)
         )

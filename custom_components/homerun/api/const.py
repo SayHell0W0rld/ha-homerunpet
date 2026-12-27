@@ -51,4 +51,8 @@ DOMAIN_CUSTOM = "customDomain"
 CATEG_LITTER_BOX = "CatLitterBox"
 CATEG_FEEDER = "FeedingTrough"
 
+# OTAP action namespace of the PF20 feeder (ManualFeed).
+CATEGORY_FEEDER_RES = "PetFeederRes"
+DOMAIN_GLOBAL = "global"
+
 CLEAN_DELAY_RANGE = (1, 60)  # minutes, as the app's picker allows

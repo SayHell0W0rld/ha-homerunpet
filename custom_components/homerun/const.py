@@ -27,3 +27,6 @@ CLEAN_DELAY_MAX = 60
 
 EVENT_CAT_VISIT = "cat_visit"
 EVENT_FEED_DISPENSED = "feed_dispensed"
+
+# Minimum time between two manual feed presses from Home Assistant.
+MANUAL_FEED_COOLDOWN = timedelta(minutes=5)

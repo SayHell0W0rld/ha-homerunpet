@@ -172,6 +172,9 @@
       },
       "refill_litter": {
         "name": "Add litter"
+      },
+      "feed_now": {
+        "name": "Feed now (1 portion)"
       }
     },
     "event": {

@@ -147,6 +147,27 @@ async def test_refill_portions_validated(client):
         await client.refill_litter(SERIAL, 4)
 
 
+async def test_manual_feed_action(client, m):
+    m.add(CONTROL, {"code": "200", "data": {"meta": {"code": 200}, "data": True}})
+    await client.manual_feed(SERIAL)
+    [(body, _)] = m.sent(CONTROL)
+    data = body["data"]
+    assert data["url"] == "/api/v3/device/otap/action"
+    assert data["method"] == "PUT"
+    headers = json.loads(data["headers"])
+    assert headers["actionIdentifier"] == "ManualFeed"
+    assert headers["resourceCategory"] == "PetFeederRes"
+    assert headers["domainIdentifier"] == "global"
+    assert headers["deviceSerial"] == SERIAL
+    assert data["body"] == "1"
+
+
+async def test_manual_feed_portions_validated(client):
+    for bad in (0, 11):
+        with pytest.raises(ValueError):
+            await client.manual_feed(SERIAL, bad)
+
+
 def test_models_from_fixtures():
     margin = LitterMargin.from_api(load("prop_LitterMargin")["data"]["data"])
     assert margin == LitterMargin(refill_bucket_ok=True, drum_litter_ok=True, waste_bin_ok=False)
